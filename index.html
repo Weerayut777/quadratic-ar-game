@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>คณิตศาสตร์มหาชน: ผจญภัยสมการกำลังสอง AR</title>
+    <style>
+        /* นำเข้าฟอนต์ภาษาไทยที่อ่านง่ายและน่ารัก */
+        @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Mitr:wght@400;500;600&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Mitr', sans-serif;
+            background-color: #f0f7f4;
+        }
+
+        /* ระบบกล้อง AR Background */
+        #webcam-video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 1;
+            transform: scaleX(-1); /* กระจกเงาเพื่อให้ควบคุมง่ายขึ้น */
+        }
+
+        /* เลเยอร์ฉากหลังสำรองกรณีไม่มีกล้อง (สไตล์สีน้ำ) */
+        #fallback-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #e3f2fd 0%, #fff9db 100%);
+            z-index: 0;
+        }
+
+        /* คอนเทนเนอร์หลักของเกม */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* แถบสถานะด้านบน (Top Status Bar) */
+        #top-hud {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 25px;
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-bottom: 3px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+        }
+
+        .hud-item {
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: 2px solid #b2dfdb;
+            font-size: 1.1rem;
+            font-weight: 500;
+            color: #2e7d32;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+
+        .hud-heart {
+            color: #e91e63;
+            font-size: 1.4rem;
+            margin-right: 4px;
+        }
+
+        /* แถบระดับเลเวลและ XP */
+        #xp-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 35%;
+        }
+
+        #level-badge {
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 700;
+            color: #e65100;
+            margin-bottom: 4px;
+            font-size: 1.1rem;
+            text-shadow: 1px 1px 0px #fff;
+        }
+
+        #xp-bar-container {
+            width: 100%;
+            height: 14px;
+            background: #e0e0e0;
+            border-radius: 7px;
+            overflow: hidden;
+            border: 2px solid #fff;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        #xp-bar-fill {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff9800, #ff5722);
+            transition: width 0.4s ease-out;
+        }
+
+        /* หน้าจอหลักแสดงผลเกมกราฟิก 2D */
+        #canvas-wrapper {
+            flex-grow: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            max-width: 100%;
+            max-height: 100%;
+            aspect-ratio: 16/9;
+        }
+
+        /* ปุ่มควบคุมสำหรับแท็บเล็ต/มือถือ */
+        #controls-overlay {
+            display: flex;
+            justify-content: space-between;
+            padding: 20px 40px;
+            pointer-events: none;
+            margin-bottom: 10px;
+        }
+
+        .control-group {
+            display: flex;
+            gap: 20px;
+            pointer-events: auto;
+        }
+
+        .btn-ctrl {
+            width: 75px;
+            height: 75px;
+            background: rgba(255, 255, 255, 0.85);
+            border: 3px solid #81c784;
+            border-radius: 50%;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2rem;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.1s;
+            user-select: none;
+        }
+
+        .btn-ctrl:active {
+            transform: scale(0.9);
+            background: #c8e6c9;
+        }
+
+        /* กล่องคำถามแบบ Modal Popup (สีน้ำละมุนสดใส) */
+        #quiz-modal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            width: 90%;
+            max-width: 650px;
+            background: rgba(255, 255, 255, 0.96);
+            border-radius: 30px;
+            border: 6px solid #4db6ac;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+            padding: 30px;
+            display: none;
+            flex-direction: column;
+            z-index: 10;
+            opacity: 0;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s;
+        }
+
+        #quiz-modal.active {
+            display: flex;
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
+
+        #quiz-header {
+            font-size: 1.4rem;
+            color: #00796b;
+            text-align: center;
+            margin-bottom: 15px;
+            font-weight: 600;
+            border-bottom: 2px dashed #b2dfdb;
+            padding-bottom: 10px;
+        }
+
+        #quiz-question {
+            font-size: 1.35rem;
+            color: #333;
+            text-align: center;
+            margin-bottom: 25px;
+            line-height: 1.6;
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 600;
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .btn-option {
+            background: linear-gradient(135deg, #ffffff 0%, #f1f8e9 100%);
+            border: 2px solid #aed581;
+            border-radius: 15px;
+            padding: 15px;
+            font-size: 1.15rem;
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            transition: all 0.2s;
+            text-align: center;
+        }
+
+        .btn-option:hover {
+            background: linear-gradient(135deg, #f1f8e9 0%, #dcedc8 100%);
+            transform: translateY(-2px);
+            border-color: #7cb342;
+        }
+
+        /* เอฟเฟกต์เฉลิมฉลองเลเวลอัป */
+        #lvl-up-popup {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            background: linear-gradient(135deg, #fffde7 0%, #fff9c4 100%);
+            border: 5px solid #fbc02d;
+            border-radius: 25px;
+            padding: 40px;
+            text-align: center;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.4);
+            z-index: 20;
+            display: none;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        #lvl-up-popup.active {
+            display: block;
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
+
+        /* ฉากจบเกม ชนะ / แพ้ */
+        .screen-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9);
+            z-index: 30;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .screen-overlay h1 {
+            font-size: 3rem;
+            color: #2e7d32;
+            margin-bottom: 10px;
+        }
+
+        .screen-overlay.lose h1 {
+            color: #c62828;
+        }
+
+        .btn-restart {
+            margin-top: 25px;
+            padding: 15px 40px;
+            font-size: 1.4rem;
+            background: linear-gradient(135deg, #4caf50 0%, #2e7d32 100%);
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 6px 15px rgba(46, 125, 50, 0.4);
+            font-family: 'Mitr', sans-serif;
+        }
+
+        .btn-restart:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(46, 125, 50, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <video id="webcam-video" autoplay playsinline muted></video>
+    <div id="fallback-bg"></div>
+
+    <div id="game-container">
+        
+        <div id="top-hud">
+            <div class="hud-item" id="hud-level-title">ผู้เริ่มต้น</div>
+            <div id="xp-section">
+                <div id="level-badge">เลเวล 1</div>
+                <div id="xp-bar-container">
+                    <div id="xp-bar-fill"></div>
+                </div>
+            </div>
+            <div class="hud-item">
+                <span class="hud-heart">❤️</span> <span id="hud-lives">3</span>
+                <span style="margin-left:15px; margin-right:5px;">🪙</span> <span id="hud-coins">0</span>
+                <span style="margin-left:15px; color:#1565c0; font-weight:bold;" id="hud-stage-name">ด่าน 1</span>
+            </div>
+        </div>
+
+        <div id="canvas-wrapper">
+            <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+            <div id="quiz-modal">
+                <div id="quiz-header">🔓 พบประตูคณิตศาสตร์! จงแก้สมการเพื่อผ่านทาง</div>
+                <div id="quiz-question">สมการกำลังสองตัวแปรเดียวรูปทั่วไปคืออะไร?</div>
+                <div class="options-grid">
+                    <button class="btn-option" onclick="checkAnswer(0)">ตัวเลือก 1</button>
+                    <button class="btn-option" onclick="checkAnswer(1)">ตัวเลือก 2</button>
+                    <button class="btn-option" onclick="checkAnswer(2)">ตัวเลือก 3</button>
+                    <button class="btn-option" onclick="checkAnswer(3)">ตัวเลือก 4</button>
+                </div>
+            </div>
+
+            <div id="lvl-up-popup">
+                <h2 style="margin:0; color:#f57c00; font-size:2rem;">🎉 เลเวลอัป! ✨</h2>
+                <p id="lvl-up-text" style="font-size:1.3rem; color:#5d4037; margin:10px 0 0 0;">คุณได้รับการเลื่อนขั้นเป็น ผู้ชำนาญ</p>
+            </div>
+
+            <div id="win-screen" class="screen-overlay">
+                <h1>🏆 ชัยชนะอันยิ่งใหญ่! 🏆</h1>
+                <p style="font-size:1.5rem; color:#455a64;" id="win-summary">คุณสามารถปราบสมการกำลังสองและบอสลงได้สำเร็จ!</p>
+                <button class="btn-restart" onclick="resetGame()">เล่นใหม่อีกครั้ง</button>
+            </div>
+
+            <div id="lose-screen" class="screen-overlay lose">
+                <h1>👾 พ่ายแพ้แล้ว! 👾</h1>
+                <p style="font-size:1.5rem; color:#455a64;">อย่าเพิ่งท้อถอย คณิตศาสตร์ต้องการฝึกฝนบ่อย ๆ</p>
+                <button class="btn-restart" onclick="resetGame()">ลองใหม่อีกครั้ง</button>
+            </div>
+        </div>
+
+        <div id="controls-overlay">
+            <div class="control-group">
+                <div class="btn-ctrl" id="btn-left">◀</div>
+                <div class="btn-ctrl" id="btn-right">▶</div>
+            </div>
+            <div class="control-group">
+                <div class="btn-ctrl" id="btn-jump">▲</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // กำหนดโครงสร้างคลังข้อมูลคณิตศาสตร์ ม.3 (สมการกำลังสองตัวแปรเดียว) ทั้งหมด 5 ด่าน + ด่านบอส
+        const questionsData = {
+            stage1: [
+                { q: "ข้อใดต่อไปนี้คือ 'รูปทั่วไป' ของสมการกำลังสองตัวแปรเดียว?", a: ["ax + b = 0", "ax² + bx + c = 0 (เมื่อ a ≠ 0)", "ax² + by + c = 0", "ax³ + bx² + c = 0"], c: 1 },
+                { q: "จากสมการ 3x² - 5x + 2 = 0 ค่าของสัมประสิทธิ์ a, b และ c ตรงกับข้อใด?", a: ["a=3, b=5, c=2", "a=3, b=-5, c=2", "a=-5, b=3, c=2", "a=2, b=-5, c=3"], c: 1 }
+            ],
+            stage2: [
+                { q: "จงหาคำตอบของสมการรากตัวประกอบอย่างง่าย: x² - 9 = 0", a: ["x = 3", "x = -3", "x = 3 และ -3", "ไม่มีคำตอบ"], c: 2 },
+                { q: "จงแยกตัวประกอบเพื่อหาคำตอบของ x² - 5x + 6 = 0", a: ["x = 2 และ 3", "x = -2 และ -3", "x = 1 และ 6", "x = -1 และ -6"], c: 0 }
+            ],
+            stage3: [
+                { q: "รากของสมการ 2x² + 5x - 3 = 0 มีค่าเท่ากับเท่าใด?", a: ["x = 1/2 และ -3", "x = -1/2 และ 3", "x = 1 และ -3", "x = 2 และ 3"], c: 0 },
+                { q: "สมการ x² - 6x + 9 = 0 มีจำนวนคำตอบตรงกับข้อใด?", a: ["ไม่มีคำตอบเป็นจำนวนจริง", "มีคำตอบเดียวคือ x = 3", "มีสองคำตอบคือ 3 และ -3", "มีคำตอบคือ x = 0"], c: 1 }
+            ],
+            stage4: [
+                { q: "ตามสูตร x = (-b ± √(b² - 4ac)) / 2a ถ้าค่า b² - 4ac < 0 จะเกิดผลอย่างไร?", a: ["สมการมี 2 คำตอบ", "สมการมีคำตอบเดียว", "สมการไม่มีคำตอบที่เป็นจำนวนจริง", "สมการมีคำตอบเป็นศูนย์เสมอ"], c: 2 },
+                { q: "ใช้สูตรคำนวณแก้สมการ x² - 2x - 3 = 0 จะได้รากสมการตรงกับข้อใด?", a: ["x = 3 และ -1", "x = -3 และ 1", "x = 2 และ -1", "x = 0 และ 3"], c: 0 }
+            ],
+            stage5: [
+                { q: "ที่ดินรูปสี่เหลี่ยมผืนผ้ามีพื้นที่ 24 ตร.ม. ด้านยาวมากกว่าด้านกว้าง 2 ม. ด้านกว้างยาวกี่เมตร?", a: ["2 เมตร", "4 เมตร", "6 เมตร", "8 เมตร"], c: 1 },
+                { q: "ผลคูณของจำนวนเต็มบวกสองจำนวนที่เรียงติดกันมีค่าเท่ากับ 42 จำนวนที่มากกว่าคือเลขใด?", a: ["6", "7", "8", "9"], c: 1 }
+            ],
+            boss: [
+                { q: "[บอสท้าทาย 1] รูปทั่วไป ax² + bx + c = 0 เงื่อนไขสำคัญที่สุดที่ห้ามขาดคืออะไร?", a: ["a ต้องเป็นจำนวนเต็มบวก", "a ห้ามเท่ากับ 0", "b และ c ต้องห้ามเป็น 0พร้อมกัน", "x ต้องมีค่ามากกว่า 0"], c: 1 },
+                { q: "[บอสท้าทาย 2] คำตอบของสมการ 4x² - 16 = 0 มีค่าตรงกับข้อใด?", a: ["x = 2", "x = -2", "x = 2 และ -2", "x = 4 และ -4"], c: 2 },
+                { q: "[บอสท้าทาย 3] หากต้องการให้ x² + kx + 16 = 0 มีคำตอบเดียว ค่า k ที่เป็นจำนวนบวกคือเท่าใด?", a: ["k = 4", "k = 8", "k = 16", "k = 32"], c: 1 },
+                { q: "[บอสท้าทาย 4] ผลบวกของคำตอบทั้งหมดของสมการ x² + 7x + 12 = 0 มีค่าเท่ากับเท่าใด?", a: ["7", "-7", "12", "-12"], c: 1 },
+                { q: "[บอสท้าทาย 5] สมการใดต่อไปนี้ 'ไม่มีคำตอบเป็นจำนวนจริง'?", a: ["x² - 4x + 4 = 0", "x² + 5x + 1 = 0", "x² + 2x + 5 = 0", "x² - 9 = 0"], c: 2 },
+                { q: "[บอสท้าทาย 6] คำตอบของสมการ (x - 3)² = 16 มีค่าคือข้อใด?", a: ["7 และ -1", "4 และ -4", "7 และ 1", "3 และ 16"], c: 0 },
+                { q: "[บอสท้าทาย 7] สามเหลี่ยมมุมฉากมีด้านประกอบมุมฉากยาว x และ x+1 ซม. ด้านตรงข้ามยาว 5 ซม. x มีค่าเท่าใด?", a: ["2 ซม.", "3 ซม.", "4 ซม.", "5 ซม."], c: 1 },
+                { q: "[บอสท้าทาย 8] ข้อใดจัดเป็นสมการกำลังสองตัวแปรเดียว?", a: ["x² + y - 3 = 0", "2x + 5 = 0", "x² - 1 / x = 0", "(x - 1)(x + 2) = 5"], c: 3 }
+            ]
+        };
+
+        // ชื่อตำแหน่งขั้นทักษะตามเงื่อนไขเลเวล XP
+        const levelTitles = ["ผู้เริ่มต้น", "นักเรียนรู้", "ผู้ชำนาญ", "ผู้เชี่ยวชาญ", "ปรมาจารย์"];
+
+        // ตั้งค่าตัวแปรระบบกล้องเว็บแคม AR
+        const video = document.getElementById('webcam-video');
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+            .then(function(stream) {
+                video.srcObject = stream;
+            })
+            .catch(function(err) {
+                console.log("ไม่สามารถเข้าถึงกล้องได้ ระบบจะใช้พื้นหลังสีน้ำแบบสากลแทน: ", err);
+            });
+        }
+
+        // ตัวแปรแกนหลักของระบบเกมเพลย์
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let gameState = {
+            lives: 3,
+            coins: 0,
+            xp: 0,
+            level: 1,
+            currentStage: 1, // 1 ถึง 5 และ 6 คือด่านบอสท้ายเกม
+            isBossStage: false,
+            score: 0
+        };
+
+        // ตัวแปรกำหนดทิศทางการควบคุม
+        let keys = { left: false, right: false, up: false };
+
+        // ตัวสร้างโครงสร้างตัวละคร (สไตล์การ์ตูนวาดสีน้ำละมุนกลมโตสดใส)
+        let player = {
+            x: 80,
+            y: 300,
+            width: 32,
+            height: 44,
+            vx: 0,
+            vy: 0,
+            grounded: false,
+            speed: 5.5,
+            jumpForce: 13,
+            color: '#ff7043'
+        };
+
+        // ตัวแปรวัตถุประกอบฉากภายในเกม
+        let platforms = [];
+        let coins = [];
+        let doors = [];
+        let finishLine = { x: 0, y: 0, width: 40, height: 80 };
+        let activeDoorIndex = null;
+        let isQuizOpen = false;
+
+        // ตัวแปรระบบย่อยในโหมดการต่อสู้ด่านบอส (Boss Battle Phase)
+        let boss = {
+            hp: 8,
+            maxHp: 8,
+            x: 700,
+            y: 200,
+            width: 140,
+            height: 160,
+            pulse: 0
+        };
+        let bossQuizIndex = 0;
+        let battleEffects = []; // บันทึกเอฟเฟกต์แอนิเมชันปล่อยเวทมนตร์ต่อสู้
+
+        // เริ่มต้นการใช้งานผูกปุ่มสัมผัสบนจอสำหรับอุปกรณ์พกพา Tablet
+        function initTouchControls() {
+            const setupBtn = (id, action, state) => {
+                const btn = document.getElementById(id);
+                btn.addEventListener('pointerdown', (e) => { e.preventDefault(); keys[action] = state; });
+                btn.addEventListener('pointerup', (e) => { e.preventDefault(); keys[action] = !state; });
+                btn.addEventListener('pointerleave', (e) => { e.preventDefault(); keys[action] = !state; });
+            };
+            setupBtn('btn-left', 'left', true);
+            setupBtn('btn-right', 'right', true);
+            setupBtn('btn-jump', 'up', true);
+        }
+
+        // ผูกการควบคุมของคีย์บอร์ดคอมพิวเตอร์พกพา PC
+        window.addEventListener('keydown', (e) => {
+            if (isQuizOpen) return;
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') keys.up = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') keys.up = false;
+        });
+
+        // ฟังก์ชันสร้างและวางตำแหน่งแผนที่ในแต่ละระดับเลเวล
+        function buildLevel(stageNum) {
+            platforms = [];
+            coins = [];
+            doors = [];
+            player.x = 80;
+            player.y = 300;
+            player.vx = 0;
+            player.vy = 0;
+
+            if (stageNum <= 5) {
+                gameState.isBossStage = false;
+                document.getElementById('hud-stage-name').innerText = `ด่าน ${stageNum}`;
+                
+                // พื้นฐานรองรับขอบล่าง (ห้ามตกหลุม)
+                platforms.push({ x: 0, y: 460, width: 400, height: 80, type: 'ground' });
+                platforms.push({ x: 550, y: 460, width: 500, height: 80, type: 'ground' }); // เว้นช่องหลุมที่ 1
+                platforms.push({ x: 1200, y: 460, width: 600, height: 80, type: 'ground' }); // เว้นช่องหลุมที่ 2
+                platforms.push({ x: 1950, y: 460, width: 400, height: 80, type: 'ground' });
+
+                // แท่นลอยฟ้าสไตล์สีน้ำสีนุ่มนวลปะปนในเส้นทาง
+                platforms.push({ x: 250, y: 350, width: 140, height: 20, type: 'float' });
+                platforms.push({ x: 450, y: 280, width: 140, height: 20, type: 'float' });
+                platforms.push({ x: 700, y: 350, width: 180, height: 20, type: 'float' });
+                platforms.push({ x: 950, y: 260, width: 150, height: 20, type: 'float' });
+                platforms.push({ x: 1350, y: 330, width: 200, height: 20, type: 'float' });
+                platforms.push({ x: 1650, y: 240, width: 160, height: 20, type: 'float' });
+
+                // วางของรางวัลเหรียญทองตามจุดต่าง ๆ
+                let coinPositions = [
+                    {x: 300, y: 300}, {x: 520, y: 220}, {x: 750, y: 300},
+                    {x: 1020, y: 200}, {x: 1400, y: 280}, {x: 1720, y: 180}
+                ];
+                coinPositions.forEach(p => coins.push({ x: p.x, y: p.y, size: 10, collected: false }));
+
+                // วางโครงสร้างประตูคณิตศาสตร์ปิดกั้นเส้นทางจำนวน 2 บานต่อหนึ่งด่าน
+                doors.push({ x: 650, y: 360, width: 45, height: 100, solved: false, questionIdx: 0 });
+                doors.push({ x: 1550, y: 360, width: 45, height: 100, solved: false, questionIdx: 1 });
+
+                // เส้นชัยปลายทางของแต่ละระดับ
+                finishLine.x = 2200;
+                finishLine.y = 380;
+            } else {
+                // เปลี่ยนผ่านเข้าสู่ฉากห้องโถงต่อสู้กับมหาบอส (Stage 6)
+                gameState.isBossStage = true;
+                document.getElementById('hud-stage-name').innerText = `🔥 รังบอสสมานกำลังสอง`;
+                
+                // สร้างลานต่อสู้พื้นแบบเรียบตรงไม่มีตกหลุม
+                platforms.push({ x: 0, y: 450, width: 960, height: 90, type: 'ground' });
+                boss.hp = boss.maxHp;
+                bossQuizIndex = 0;
+                battleEffects = [];
+                triggerBossQuestion();
+            }
+        }
+
+        // ระบบบันทึกและเพิ่มค่าคะแนนความรู้ (XP & Level Progression)
+        function awardXP(amount) {
+            gameState.xp += amount;
+            if (gameState.xp >= 50) {
+                gameState.xp -= 50;
+                if (gameState.level < 5) {
+                    gameState.level++;
+                    triggerLevelUpEffect();
+                }
+            }
+            updateHUD();
+        }
+
+        // เรียกเอฟเฟกต์การระเบิดเฉลิมฉลองเมื่อคุณครู/นักเรียนผ่านเกณฑ์เลเวลอัป
+        function triggerLevelUpEffect() {
+            const popup = document.getElementById('lvl-up-popup');
+            const txt = document.getElementById('lvl-up-text');
+            const currentTitle = levelTitles[gameState.level - 1];
+            
+            document.getElementById('level-badge').innerText = `เลเวล ${gameState.level}`;
+            document.getElementById('hud-level-title').innerText = currentTitle;
+            txt.innerText = `คุณได้รับการเลื่อนขั้นเป็นระดับ "${currentTitle}"`;
+            
+            popup.classList.add('active');
+            setTimeout(() => {
+                popup.classList.remove('active');
+            }, 2500);
+        }
+
+        // คอยอัปเดตหน้าจอส่วนแสดงผล HUD ตัวเลขต่าง ๆ ตลอดเวลา
+        function updateHUD() {
+            document.getElementById('hud-lives').innerText = gameState.lives;
+            document.getElementById('hud-coins').innerText = gameState.coins;
+            document.getElementById('level-badge').innerText = `เลเวล ${gameState.level}`;
+            document.getElementById('hud-level-title').innerText = levelTitles[gameState.level - 1];
+            
+            let xpPercent = (gameState.xp / 50) * 100;
+            document.getElementById('xp-bar-fill').style.width = `${xpPercent}%`;
+        }
+
+        // ฟังก์ชันสั่งการทำงานเรียกลูกบาศก์เปิดโจทย์คำถามวิชาการ
+        function openQuiz(doorIdx) {
+            isQuizOpen = true;
+            activeDoorIndex = doorIdx;
+            keys.left = keys.right = keys.up = false; // หยุดตัวละครนิ่งสนิท
+            
+            let currentStageKey = `stage${gameState.currentStage}`;
+            let qData = questionsData[currentStageKey][doorIdx];
+            
+            document.getElementById('quiz-question').innerText = qData.q;
+            let optButtons = document.querySelectorAll('.btn-option');
+            for(let i=0; i<4; i++) {
+                optButtons[i].innerText = qData.a[i];
+            }
+            document.getElementById('quiz-modal').classList.add('active');
+        }
+
+        // สั่งกระตุ้นโจทย์ทดสอบระดับยากต่อเนื่องของด่านบอส
+        function triggerBossQuestion() {
+            if (bossQuizIndex >= questionsData.boss.length) {
+                // วนลูปโจทย์หากยังปราบพลังชีวิตบอสไม่ลงตัว
+                bossQuizIndex = 0;
+            }
+            isQuizOpen = true;
+            let qData = questionsData.boss[bossQuizIndex];
+            document.getElementById('quiz-header').innerText = `⚡ บอสเตรียมโจมตี! แก้โจทย์สวนกลับความเร็วสูญ (ข้อที่ ${bossQuizIndex + 1}/8)`;
+            document.getElementById('quiz-question').innerText = qData.q;
+            
+            let optButtons = document.querySelectorAll('.btn-option');
+            for(let i=0; i<4; i++) {
+                optButtons[i].innerText = qData.a[i];
+            }
+            document.getElementById('quiz-modal').classList.add('active');
+        }
+
+        // ตรวจสอบการตอบคำถามช้อยส์เลือกตอบที่เลือกมาจากอินเตอร์เฟส
+        function checkAnswer(selectedIdx) {
+            document.getElementById('quiz-modal').classList.remove('active');
+            isQuizOpen = false;
+
+            if (!gameState.isBossStage) {
+                // กรณีตรวจสอบด่านปกติทั่วไปตามเส้นทาง
+                let currentStageKey = `stage${gameState.currentStage}`;
+                let correctIdx = questionsData[currentStageKey][activeDoorIndex].c;
+                
+                if (selectedIdx === correctIdx) {
+                    doors[activeDoorIndex].solved = true;
+                    awardXP(10);
+                    gameState.coins += 5;
+                    updateHUD();
+                } else {
+                    // หากตอบผิด ให้ผู้เล่นถอยหลังกลับไปตั้งหลักเล็กน้อยเพื่อทบทวนใหม่
+                    player.x -= 60;
+                }
+            } else {
+                // กรณีการตรวจคำตอบในสนามประลองมหาบอส
+                let correctIdx = questionsData.boss[bossQuizIndex].c;
+                if (selectedIdx === correctIdx) {
+                    // โจมตีโดนบอสสำเร็จ
+                    boss.hp--;
+                    awardXP(10);
+                    battleEffects.push({
+                        type: 'player-attack',
+                        x: player.x + 20,
+                        y: player.y + 20,
+                        targetX: boss.x + 60,
+                        targetY: boss.y + 80,
+                        progress: 0
+                    });
+                } else {
+                    // ตอบผิด โดนบอสสวนกลับลดพลังชีวิตผู้เล่นโดยตรง
+                    gameState.lives--;
+                    updateHUD();
+                    battleEffects.push({
+                        type: 'boss-attack',
+                        x: boss.x + 60,
+                        y: boss.y + 80,
+                        targetX: player.x + 15,
+                        targetY: player.y + 20,
+                        progress: 0
+                    });
+
+                    if (gameState.lives <= 0) {
+                        endGame(false);
+                        return;
+                    }
+                }
+                
+                // เช็กเงื่อนไขการล้มลงของบอส
+                if (boss.hp <= 0) {
+                    setTimeout(() => { endGame(true); }, 1200);
+                } else {
+                    bossQuizIndex++;
+                    setTimeout(() => { if (!isQuizOpen && gameState.lives > 0) triggerBossQuestion(); }, 1500);
+                }
+            }
+        }
+
+        // ประมวลผลระบบทางฟิสิกส์ การขยับและการชนวัตถุ (AABB Collision System)
+        function updatePhysics() {
+            if (isQuizOpen) return;
+
+            // ควบคุมการเคลื่อนไหวซ้ายขวาตามปุ่มกด
+            if (keys.left) player.vx = -player.speed;
+            else if (keys.right) player.vx = player.speed;
+            else player.vx = 0;
+
+            // ระบบแรงโน้มถ่วงธรรมชาติของเกมผจญภัย
+            player.vy += 0.65; // Gravity
+            player.x += player.vx;
+            player.y += player.vy;
+            player.grounded = false;
+
+            // จำกัดขอบเขตการวิ่งซ้ายสุดของหน้าจอ
+            if (player.x < 0) player.x = 0;
+
+            // ตรวจสอบการชนกับแท่นเหยียบสิ่งก่อสร้างทั้งหมด
+            let cameraX = player.x - 200;
+            if (cameraX < 0) cameraX = 0;
+            if (cameraX > 2400 - canvas.width) cameraX = 2400 - canvas.width;
+            
+            // ข้ามการประมวลผลกล้องในห้องบอสเพื่อล็อกหน้าจอนิ่ง
+            if (gameState.isBossStage) cameraX = 0;
+
+            platforms.forEach(p => {
+                if (player.x < p.x + p.width && player.x + player.width > p.x &&
+                    player.y < p.y + p.height && player.y + player.height > p.y) {
+                    
+                    // คำนวณหาเวกเตอร์จุดทับซ้อนเพื่อดันตัวละครไม่ให้จมลงในพื้นดิน
+                    let overlapX = Math.min(player.x + player.width, p.x + p.width) - Math.max(player.x, p.x);
+                    let overlapY = Math.min(player.y + player.height, p.y + p.height) - Math.max(player.y, p.y);
+
+                    if (overlapX > overlapY) {
+                        if (player.vy > 0) { // ร่วงหล่นลงมากระทบพื้นดินด้านบนแท่น
+                            player.y -= overlapY;
+                            player.vy = 0;
+                            player.grounded = true;
+                        } else if (player.vy < 0) { // ชนเพดานจากข้างล่าง
+                            player.y += overlapY;
+                            player.vy = 0;
+                        }
+                    } else { // ดันออกด้านข้างซ้ายขวาเมื่อชนกำแพงหนา
+                        if (player.vx > 0) player.x -= overlapX;
+                        else if (player.vx < 0) player.x += overlapX;
+                    }
+                }
+            });
+
+            // ตรวจสอบระบบปุ่มกระโดดบนพื้น
+            if (keys.up && player.grounded) {
+                player.vy = -player.jumpForce;
+                player.grounded = false;
+            }
+
+            // ตรวจสอบการไล่เก็บเหรียญทองเพื่อเพิ่มสะสมแต้มปัญญา
+            coins.forEach(c => {
+                if (!c.collected && player.x < c.x + c.size*2 && player.x + player.width > c.x - c.size*2 &&
+                    player.y < c.y + c.size*2 && player.y + player.height > c.y - c.size*2) {
+                    c.collected = true;
+                    gameState.coins++;
+                    updateHUD();
+                }
+            });
+
+            // ตรวจสอบการกระทบปะทะกับประตูคำถามคณิตศาสตร์มิติเวท
+            doors.forEach((d, index) => {
+                if (!d.solved && player.x < d.x + d.width && player.x + player.width > d.x &&
+                    player.y < d.y + d.height && player.y + player.height > d.y) {
+                    openQuiz(index);
+                }
+            });
+
+            // ตรวจสอบกลไกเงื่อนไขการตกหลุมหรือตกขอบแผนที่ลึก
+            if (player.y > canvas.height) {
+                handlePlayerDeath();
+            }
+
+            // ตรวจสอบเมื่อวิ่งเข้าเส้นชัยสำเร็จในแต่ละด่านย่อย
+            if (!gameState.isBossStage && player.x + player.width > finishLine.x &&
+                player.y < finishLine.y + finishLine.height && player.y + player.height > finishLine.y) {
+                advanceStage();
+            }
+        }
+
+        // จัดการเมื่อตัวละครตกเหวหรือกระทำผิดพลาดร้ายแรงในสนาม
+        function handlePlayerDeath() {
+            gameState.lives--;
+            updateHUD();
+            if (gameState.lives <= 0) {
+                endGame(false);
+            } else {
+                // รีเซ็ตส่งกลับไปที่ตำแหน่งเริ่มต้นฉบับปลอดภัยประจำด่าน
+                player.x = 80;
+                player.y = 200;
+                player.vx = 0;
+                player.vy = 0;
+            }
+        }
+
+        // นำพาผู้เล่นก้าวเข้าสู่ด่านถัดไปหลังจากวิ่งผ่านธงเส้นชัย
+        function advanceStage() {
+            gameState.currentStage++;
+            if (gameState.currentStage <= 6) {
+                buildLevel(gameState.currentStage);
+            } else {
+                endGame(true);
+            }
+        }
+
+        // แสดงผลลัพธ์ภาพกราฟิกทั้งหมดลงบนระนาบแคนวาสผ่านฟังก์ชัน Renderหลัก
+        function renderGame() {
+            // ล้างจอแบบโปร่งใส เผยให้เห็นกล้องถ่ายรูป AR เสมือนจริงเบื้องหลังชัดเจน
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // คำนวณหาตำแหน่งลื่นไหลของกล้องจับภาพเคลื่อนไหวตามขวาง (Scrolling Camera X)
+            let cameraX = player.x - 200;
+            if (cameraX < 0) cameraX = 0;
+            if (cameraX > 2400 - canvas.width) cameraX = 2400 - canvas.width;
+            if (gameState.isBossStage) cameraX = 0;
+
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+
+            if (!gameState.isBossStage) {
+                // วาดแท่นพื้นดินสีน้ำและหญ้าเขียวพาสเทลละมุน
+                platforms.forEach(p => {
+                    ctx.fillStyle = p.type === 'ground' ? '#a5d6a7' : '#80deea';
+                    ctx.strokeStyle = p.type === 'ground' ? '#81c784' : '#4dd0e1';
+                    ctx.lineWidth = 4;
+                    
+                    // วาดสี่เหลี่ยมโค้งมนให้อารมณ์เหมือนภาพวาดสีน้ำนุ่มตาเด็ก
+                    ctx.beginPath();
+                    ctx.roundRect(p.x, p.y, p.width, p.height, 10);
+                    ctx.fill();
+                    ctx.stroke();
+                });
+
+                // วาดเหรียญทองปริศนาสัมผัสประกาย
+                coins.forEach(c => {
+                    if (!c.collected) {
+                        ctx.fillStyle = '#fbc02d';
+                        ctx.strokeStyle = '#fff9c4';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.arc(c.x, c.y, c.size, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.stroke();
+                        
+                        // วาดสัญลักษณ์แกนในเหรียญเพื่อความสวยงาม
+                        ctx.fillStyle = '#f9a825';
+                        ctx.font = "bold 12px Chakra Petch";
+                        ctx.fillText("x", c.x - 3, c.y + 4);
+                    }
+                });
+
+                // วาดเสาประตูด่านคณิตศาสตร์ที่ขวางทางอยู่
+                doors.forEach(d => {
+                    if (!d.solved) {
+                        // ตัวบานประตูสีน้ำตาลอมแดงอบอุ่น
+                        ctx.fillStyle = '#b0bec5';
+                        ctx.strokeStyle = '#37474f';
+                        ctx.lineWidth = 4;
+                        ctx.beginPath();
+                        ctx.roundRect(d.x, d.y, d.width, d.height, [8, 8, 0, 0]);
+                        ctx.fill();
+                        ctx.stroke();
+
+                        // รูปสลักแม่กุญแจล็อกกลางประตู
+                        ctx.fillStyle = '#d32f2f';
+                        ctx.beginPath();
+                        ctx.arc(d.x + d.width/2, d.y + d.height/2 - 10, 7, 0, Math.PI*2);
+                        ctx.fill();
+                        ctx.fillRect(d.x + d.width/2 - 4, d.y + d.height/2 - 10, 8, 20);
+                        
+                        // ข้อความกำกับเลขข้อที่ประตูคุม
+                        ctx.fillStyle = '#37474f';
+                        ctx.font = "bold 14px Mitr";
+                        ctx.fillText(`?`, d.x + 18, d.y - 10);
+                    }
+                });
+
+                // วาดธงเสาเส้นชัยปลายทางในการผ่านด่าน
+                ctx.fillStyle = '#e91e63';
+                ctx.beginPath();
+                ctx.moveTo(finishLine.x, finishLine.y);
+                ctx.lineTo(finishLine.x + 40, finishLine.y + 20);
+                ctx.lineTo(finishLine.x, finishLine.y + 40);
+                ctx.fill();
+
+                ctx.strokeStyle = '#424242';
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.moveTo(finishLine.x, finishLine.y);
+                ctx.lineTo(finishLine.x, finishLine.y + finishLine.height);
+                ctx.stroke();
+            } else {
+                // ฉากเรนเดอร์ในโหมดเผชิญหน้า มหาบอสสมการกำลังสอง (Boss Render Room)
+                boss.pulse += 0.07;
+                let yOffset = Math.sin(boss.pulse) * 12; // แอนิเมชันลอยตัวขึ้นลงนุ่มนวล
+
+                // วาดตัวบานบอสมอนสเตอร์คณิตศาสตร์ยักษ์น่ารักสไตล์สีน้ำ
+                ctx.fillStyle = '#ab47bc';
+                ctx.strokeStyle = '#4a148c';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.roundRect(boss.x, boss.y + yOffset, boss.width, boss.height, 35);
+                ctx.fill();
+                ctx.stroke();
+
+                // ตกแต่งรายละเอียดหน้าตาและดวงตาใบหน้ามอนสเตอร์บอส
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(boss.x + 40, boss.y + 60 + yOffset, 16, 0, Math.PI*2);
+                ctx.arc(boss.x + 100, boss.y + 60 + yOffset, 16, 0, Math.PI*2);
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(boss.x + 40, boss.y + 60 + yOffset, 7, 0, Math.PI*2);
+                ctx.arc(boss.x + 100, boss.y + 60 + yOffset, 7, 0, Math.PI*2);
+                ctx.fill();
+
+                // สลักสัญลักษณ์สมการเลขเด่นกำลังสองที่หน้าอกของตัวบอส
+                ctx.fillStyle = '#fff';
+                ctx.font = "bold 26px Chakra Petch";
+                ctx.fillText("ax² + bx + c", boss.x + 12, boss.y + 120 + yOffset);
+
+                // แสดงแถบหลอดพลังชีวิตของบอสอย่างชัดเจนด้านบนตัวบอส
+                let barW = 160;
+                let currentBarW = (boss.hp / boss.maxHp) * barW;
+                ctx.fillStyle = 'rgba(0,0,0,0.3)';
+                ctx.fillRect(boss.x - 10, boss.y - 30 + yOffset, barW, 14);
+                ctx.fillStyle = '#e53935';
+                ctx.fillRect(boss.x - 10, boss.y - 30 + yOffset, currentBarW, 14);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(boss.x - 10, boss.y - 30 + yOffset, barW, 14);
+            }
+
+            // วาดตัวผู้เล่นฮีโร่นักเรียนคณิตศาสตร์ (รูปการ์ตูนทรงกลมสดใสร่าเริงมีหมวกพ่อมด)
+            ctx.fillStyle = player.color;
+            ctx.strokeStyle = '#e64a19';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(player.x, player.y, player.width, player.height, 12);
+            ctx.fill();
+            ctx.stroke();
+
+            // ดวงตาเล็กมุ่งมั่นคอยมองไปข้างหน้า
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width - 8, player.y + 14, 5, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = '#000000';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width - 7, player.y + 14, 2, 0, Math.PI*2);
+            ctx.fill();
+
+            // ประมวลผลวาดเอฟเฟกต์การยิงเวทมนตร์ต่อสู้ตอบโต้ระหว่างผู้เล่นและบอส
+            battleEffects.forEach((eff, index) => {
+                eff.progress += 0.04;
+                // คำนวณตำแหน่งเส้นตรงระหว่างยิงพุ่งเป้า
+                let curX = eff.x + (eff.targetX - eff.x) * eff.progress;
+                let curY = eff.y + (eff.targetY - eff.y) * eff.progress;
+
+                if (eff.type === 'player-attack') {
+                    ctx.fillStyle = '#29b6f6';
+                    ctx.font = "bold 22px Chakra Petch";
+                    ctx.fillText("x²", curX, curY);
+                } else {
+                    ctx.fillStyle = '#f44336';
+                    ctx.font = "bold 26px Mitr";
+                    ctx.fillText("⚡", curX, curY);
+                }
+
+                if (eff.progress >= 1) {
+                    battleEffects.splice(index, 1);
+                }
+            });
+
+            ctx.restore();
+        }
+
+        // ลูปฟังก์ชันการทำซ้ำหลักเพื่อคำนวณและวาดเฟรมแบบ Real-time ตามมาตรฐานเว็บ
+        function gameLoop() {
+            updatePhysics();
+            renderGame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // จัดการเปิดหน้าจอสรุปชัยชนะหรือแพ้พ่าย
+        function endGame(isWin) {
+            isQuizOpen = true; // หยุดระงับคุมฟิสิกส์เบื้องหลังค้างไว้
+            if (isWin) {
+                document.getElementById('win-summary').innerText = `ยินดีด้วย! คุณสะสมแต้มได้ทั้งสิ้น ${gameState.coins} เหรียญทอง และก้าวสู่ระดับขั้น "${levelTitles[gameState.level - 1]}" สำเร็จอย่างสมบูรณ์!`;
+                document.getElementById('win-screen').style.display = 'flex';
+            } else {
+                document.getElementById('lose-screen').style.display = 'flex';
+            }
+        }
+
+        // ฟังก์ชันล้างข้อมูลเริ่มเกมใหม่ทั้งหมดเมื่อกดปุ่มลองใหม่
+        function resetGame() {
+            gameState.lives = 3;
+            gameState.coins = 0;
+            gameState.xp = 0;
+            gameState.level = 1;
+            gameState.currentStage = 1;
+            gameState.isBossStage = false;
+            
+            document.getElementById('win-screen').style.display = 'none';
+            document.getElementById('lose-screen').style.display = 'none';
+            document.getElementById('quiz-modal').classList.remove('active');
+            
+            isQuizOpen = false;
+            updateHUD();
+            buildLevel(1);
+        }
+
+        // สั่งงานระบบทำงานเมื่อโหลดหน้าต่างเบราว์เซอร์เสร็จสมบูรณ์
+        window.onload = () => {
+            initTouchControls();
+            updateHUD();
+            buildLevel(1);
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
